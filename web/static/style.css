@@ -124,6 +124,45 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .leaflet-popup-content { margin: 12px 16px; font-size: 0.85rem; }
 .leaflet-popup-content b { font-size: 1rem; }
 
+.hidden { display: none !important; }
+
+/* ── Station rentable ── */
+.nearby-controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin-bottom: 12px; }
+.nearby-controls .btn-locate {
+    background: linear-gradient(135deg, #22c55e, #16a34a);
+    color: #052e16; border: none; padding: 10px 20px; border-radius: 10px;
+    font-size: 0.92rem; font-weight: 800; cursor: pointer; transition: transform .12s ease;
+    white-space: nowrap;
+}
+.nearby-controls .btn-locate:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.nearby-controls .btn-locate:disabled { opacity: .55; cursor: wait; transform: none; }
+.nearby-controls .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.nearby-controls .field input { width: 84px; }
+.nearby-controls .select { padding: 9px 12px; }
+.nearby-status { color: var(--text-dim); font-size: 0.85rem; margin: 0 0 10px; }
+.nearby-result .winner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+    background: linear-gradient(135deg, rgba(34,197,94,.12), rgba(34,197,94,.03));
+    border: 1px solid rgba(34,197,94,.35); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px;
+}
+.nearby-result .winner .w-info { flex: 1 1 260px; min-width: 0; }
+.nearby-result .winner .w-ville { font-size: 1.05rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nearby-result .winner .w-ville .badge { display: inline-block; background: #22c55e; color: #052e16; font-size: .65rem; font-weight: 800; padding: 2px 8px; border-radius: 20px; margin-left: 8px; vertical-align: middle; }
+.nearby-result .winner .w-adr { color: var(--text-dim); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nearby-result .winner .w-price { font-size: 1.7rem; font-weight: 900; color: #22c55e; white-space: nowrap; }
+.nearby-result .winner .w-meta { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: .8rem; color: var(--text-dim); }
+.nearby-result .winner .w-meta b { color: var(--text); }
+.nearby-result .winner .w-save { color: #22c55e; font-weight: 800; }
+.nearby-alts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.nearby-alts .alt { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: .8rem; flex: 1 1 200px; min-width: 0; }
+.nearby-alts .alt .alt-tag { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim); display: block; margin-bottom: 3px; }
+.nearby-alts .alt .alt-ville { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nearby-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.nearby-table th { text-align: left; color: var(--text-dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.nearby-table td { padding: 8px 10px; border-bottom: 1px dashed var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.nearby-table tr.best td { background: rgba(34,197,94,.08); font-weight: 700; }
+.nearby-table .num { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
 /* ── Top grid ── */
 .top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .top-col { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }

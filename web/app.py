@@ -14,6 +14,7 @@ Endpoints :
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 from datetime import date, timedelta
@@ -130,6 +131,99 @@ def api_baril():
         "dernier": rows[-1]["prix_brent"] if rows else None,
         "derniere_date": rows[-1]["date"] if rows else None,
     })
+
+
+@app.route("/api/nearby")
+def api_nearby():
+    """Stations les plus rentables autour d'une position (compromis distance × prix).
+
+    Coût total = litres × prix + aller-retour × conso/100 × prix.
+    """
+    try:
+        lat = float(request.args.get("lat"))
+        lon = float(request.args.get("lon"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "paramètres lat et lon requis"}), 400
+
+    carb = request.args.get("carburant", "Gazole")
+    litres = min(max(float(request.args.get("litres", 40)), 5), 100)
+    conso = min(max(float(request.args.get("conso", 6)), 3), 15)  # L/100 km
+    rayon = min(max(float(request.args.get("rayon", 25)), 2), 100)  # km
+
+    # Bounding box : 1° lat ≈ 111 km, 1° lon ≈ 111 × cos(lat)
+    dlat = rayon / 111.0
+    dlon = rayon / (111.0 * max(math.cos(math.radians(lat)), 0.05))
+
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT s.id, s.adresse, s.ville, s.cp, s.lat, s.lon, s.automate24, p.valeur, p.maj
+               FROM prix p JOIN stations s ON s.id = p.station_id
+               WHERE p.carburant = ?
+                 AND p.date_snap = (SELECT MAX(date_snap) FROM prix)
+                 AND s.lat BETWEEN ? AND ?
+                 AND s.lon BETWEEN ? AND ?""",
+            (carb, lat - dlat, lat + dlat, lon - dlon, lon + dlon),
+        ).fetchall()
+
+    resultats = []
+    for r in rows:
+        dist = haversine_km(lat, lon, r["lat"], r["lon"])
+        if dist > rayon:
+            continue
+        cout_achat = litres * r["valeur"]
+        cout_trajet = 2 * dist * (conso / 100.0) * r["valeur"]
+        resultats.append({
+            "id": r["id"],
+            "adresse": r["adresse"],
+            "ville": r["ville"],
+            "cp": r["cp"],
+            "lat": r["lat"],
+            "lon": r["lon"],
+            "automate24": bool(r["automate24"]),
+            "prix": r["valeur"],
+            "maj": r["maj"],
+            "distance_km": round(dist, 2),
+            "cout_achat": round(cout_achat, 2),
+            "cout_trajet": round(cout_trajet, 2),
+            "cout_total": round(cout_achat + cout_trajet, 2),
+        })
+
+    if not resultats:
+        return jsonify({"carburant": carb, "position": {"lat": lat, "lon": lon},
+                        "rayon_km": rayon, "total": 0, "stations": []})
+
+    # Tri : coût total croissant = meilleur compromis distance × prix
+    resultats.sort(key=lambda x: x["cout_total"])
+    plus_proche = min(resultats, key=lambda x: x["distance_km"])
+    moins_chere = min(resultats, key=lambda x: x["prix"])
+    meilleure = resultats[0]
+
+    # Économie de la meilleure vs la plus proche (en € pour ce plein)
+    economie = round(plus_proche["cout_total"] - meilleure["cout_total"], 2)
+
+    return jsonify({
+        "carburant": carb,
+        "litres": litres,
+        "conso": conso,
+        "position": {"lat": round(lat, 6), "lon": round(lon, 6)},
+        "rayon_km": rayon,
+        "total": len(resultats),
+        "plus_proche": plus_proche,
+        "moins_chere": moins_chere,
+        "meilleure": meilleure,
+        "economie_vs_proche": economie,
+        "stations": resultats[:12],
+    })
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Distance en km entre deux points (formule de Haversine)."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
 
 
 @app.route("/api/stations")

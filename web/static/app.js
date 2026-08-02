@@ -6,6 +6,7 @@ const state = {
     map: null,
     mapLayer: null,
     mapCarburant: 'Gazole',
+    nearby: { pos: null, layer: null },
 };
 
 const COULEURS = {
@@ -32,6 +33,7 @@ async function loadStats() {
         renderTop(data.top_meilleur_prix);
         renderHeader(data);
         loadMap();
+        initNearby();
     } catch (e) {
         console.error('Erreur chargement stats:', e);
     }
@@ -244,6 +246,164 @@ function renderTop(top) {
                 </div>`).join('')
             : '<div class="top-item"><span class="where" style="color:#64748b">Aucune station</span></div>'}
         </div>`).join('');
+}
+
+/* ─────────────────── Station la plus rentable ─────────────────── */
+function initNearby() {
+    if (state.nearby.layer) return;  // déjà initialisé (polling)
+    const btn = document.getElementById('btnLocate');
+    btn.addEventListener('click', locateMe);
+
+    // Recalcul auto si une position est déjà choisie
+    ['nearbyCarburant', 'nearbyLitres', 'nearbyConso', 'nearbyRayon'].forEach(id => {
+        document.getElementById(id).addEventListener('change', () => {
+            if (state.nearby.pos) searchNearby(state.nearby.pos.lat, state.nearby.pos.lon);
+        });
+    });
+
+    // Clic sur la carte = choisir sa position
+    state.map.on('click', e => {
+        state.nearby.pos = { lat: e.latlng.lat, lon: e.latlng.lng };
+        searchNearby(e.latlng.lat, e.latlng.lng);
+    });
+
+    state.nearbyLayer = L.layerGroup().addTo(state.map);
+}
+
+function locateMe() {
+    if (!navigator.geolocation) {
+        setNearbyStatus('⚠️ Géolocalisation non supportée — clique sur la carte pour choisir ta position.');
+        return;
+    }
+    const btn = document.getElementById('btnLocate');
+    btn.disabled = true;
+    btn.textContent = '📍 Localisation…';
+    setNearbyStatus('📍 Recherche de ta position…');
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            btn.disabled = false;
+            btn.textContent = '📍 Me localiser';
+            state.nearby.pos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+            searchNearby(pos.coords.latitude, pos.coords.longitude);
+            state.map.setView([pos.coords.latitude, pos.coords.longitude], 12);
+        },
+        err => {
+            btn.disabled = false;
+            btn.textContent = '📍 Me localiser';
+            setNearbyStatus('⚠️ Géolocalisation refusée (' + err.message + ') — clique sur la carte pour choisir ta position.');
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+}
+
+async function searchNearby(lat, lon) {
+    const carb = document.getElementById('nearbyCarburant').value;
+    const litres = document.getElementById('nearbyLitres').value;
+    const conso = document.getElementById('nearbyConso').value;
+    const rayon = document.getElementById('nearbyRayon').value;
+    const status = document.getElementById('nearby-status');
+    status.innerHTML = '🔎 Recherche de la station la plus rentable autour de toi…';
+
+    try {
+        const res = await fetch(`/api/nearby?lat=${lat}&lon=${lon}&carburant=${encodeURIComponent(carb)}&litres=${litres}&conso=${conso}&rayon=${rayon}`);
+        const data = await res.json();
+        if (data.total === 0) {
+            setNearbyStatus(`😕 Aucune station vendant du <b>${carb}</b> dans un rayon de ${rayon} km. Augmente le rayon ou clique ailleurs sur la carte.`);
+            document.getElementById('nearby-result').classList.add('hidden');
+            state.nearbyLayer.clearLayers();
+            return;
+        }
+        setNearbyStatus(`✅ <b>${data.total}</b> stations vendant du ${carb} dans ${rayon} km — plein de ${data.litres} L, conso ${data.conso} L/100 km.`);
+        renderNearby(data);
+        renderNearbyMap(data);
+    } catch (e) {
+        setNearbyStatus('❌ Erreur de recherche : ' + e.message);
+    }
+}
+
+function setNearbyStatus(html) {
+    document.getElementById('nearby-status').innerHTML = html;
+}
+
+function renderNearby(data) {
+    const el = document.getElementById('nearby-result');
+    el.classList.remove('hidden');
+
+    const m = data.meilleure, p = data.plus_proche, c = data.moins_chere;
+    const econ = data.economie_vs_proche;
+
+    el.innerHTML = `
+        <div class="winner">
+            <div class="w-info">
+                <div class="w-ville">${m.ville} <span class="badge">MEILLEUR COMPROMIS</span></div>
+                <div class="w-adr">${m.adresse || ''}${m.cp ? ' — ' + m.cp : ''}</div>
+                <div class="w-meta">
+                    <span>📍 ${m.distance_km.toLocaleString('fr-FR')} km</span>
+                    <span>⛽ ${fmt(m.prix)}</span>
+                    <span>🧾 Total : <b>${m.cout_total.toLocaleString('fr-FR')} €</b></span>
+                    ${econ > 0 ? `<span class="w-save">💰 ${econ.toLocaleString('fr-FR')} € d'économie vs la station la plus proche</span>` : '<span>Plus proche ET pas chère 🎉</span>'}
+                </div>
+            </div>
+            <div class="w-price">${fmt(m.prix)}</div>
+        </div>
+
+        <div class="nearby-alts">
+            <div class="alt">
+                <span class="alt-tag">📍 La plus proche</span>
+                <span class="alt-ville">${p.ville}</span><br>
+                ${p.distance_km.toLocaleString('fr-FR')} km · ${fmt(p.prix)}
+            </div>
+            <div class="alt">
+                <span class="alt-tag">💸 La moins chère</span>
+                <span class="alt-ville">${c.ville}</span><br>
+                ${fmt(c.prix)} · ${c.distance_km.toLocaleString('fr-FR')} km
+            </div>
+        </div>
+
+        <table class="nearby-table">
+            <thead><tr><th>#</th><th>Station</th><th>Distance</th><th>Prix</th><th>Total plein</th><th>Dont trajet</th></tr></thead>
+            <tbody>
+                ${data.stations.map((s, i) => `
+                    <tr class="${i === 0 ? 'best' : ''}">
+                        <td class="num">${i + 1}</td>
+                        <td>${s.ville}${s.automate24 ? ' ⏰' : ''}</td>
+                        <td class="num">${s.distance_km.toLocaleString('fr-FR')} km</td>
+                        <td class="num">${fmt(s.prix)}</td>
+                        <td class="num">${s.cout_total.toLocaleString('fr-FR')} €</td>
+                        <td class="num">${s.cout_trajet.toLocaleString('fr-FR')} €</td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+function renderNearbyMap(data) {
+    state.nearbyLayer.clearLayers();
+    const pos = data.position;
+    const color = COULEURS[data.carburant] || '#22c55e';
+
+    // Position utilisateur
+    const userIcon = L.divIcon({
+        className: '',
+        html: `<div style="width:18px;height:18px;border-radius:50%;background:#3b82f6;border:3px solid #fff;box-shadow:0 0 0 6px rgba(59,130,246,.35)"></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+    });
+    L.marker([pos.lat, pos.lon], { icon: userIcon, zIndexOffset: 1000 })
+        .bindPopup('<b>📍 Ta position</b>')
+        .addTo(state.nearbyLayer);
+
+    // Stations candidates
+    data.stations.forEach((s, i) => {
+        const icon = L.divIcon({
+            className: '',
+            html: `<div style="width:${i === 0 ? 22 : 14}px;height:${i === 0 ? 22 : 14}px;border-radius:50%;background:${i === 0 ? color : '#1e293b'};border:${i === 0 ? '3px solid #fff' : '2px solid ' + color};box-shadow:0 0 8px rgba(0,0,0,.5)"></div>`,
+            iconSize: [i === 0 ? 22 : 14, i === 0 ? 22 : 14],
+            iconAnchor: [i === 0 ? 11 : 7, i === 0 ? 11 : 7],
+        });
+        L.marker([s.lat, s.lon], { icon, zIndexOffset: i === 0 ? 900 : 0 })
+            .bindPopup(`<b>${i === 0 ? '⭐ ' : ''}${s.ville}</b><br>${s.adresse || ''}<br><span style="color:${color};font-weight:700">${fmt(s.prix)}</span><br>${s.distance_km.toLocaleString('fr-FR')} km · total ${s.cout_total.toLocaleString('fr-FR')} €`)
+            .addTo(state.nearbyLayer);
+    });
 }
 
 /* ─────────────────── Events ─────────────────── */
