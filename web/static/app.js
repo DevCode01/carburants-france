@@ -239,7 +239,7 @@ function renderTop(top) {
             <h3><span class="dot" style="background:${COULEURS[carb]}"></span>${carb}</h3>
             ${list.length ? list.map((s, i) => `
                 <div class="top-item">
-                    <div class="where">${i + 1}. ${s.ville}<small>${s.adresse || ''}</small></div>
+                    <div class="where"><span class="ville">${i + 1}. ${s.ville}</span><small>${s.adresse || ''}</small></div>
                     <div class="prix" style="color:${COULEURS[carb]}">${fmt(s.valeur)}</div>
                 </div>`).join('')
             : '<div class="top-item"><span class="where" style="color:#64748b">Aucune station</span></div>'}

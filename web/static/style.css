@@ -129,11 +129,12 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .top-col { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
 .top-col h3 { font-size: 0.9rem; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 .top-col .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.top-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.top-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
 .top-item:last-child { border-bottom: none; }
-.top-item .where { font-size: 0.8rem; }
-.top-item .where small { display: block; color: var(--text-dim); font-size: 0.7rem; }
-.top-item .prix { font-weight: 800; font-size: 0.95rem; }
+.top-item .where { flex: 1 1 auto; min-width: 0; font-size: 0.8rem; }
+.top-item .where .ville { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-item .where small { display: block; color: var(--text-dim); font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-item .prix { flex: 0 0 auto; font-weight: 800; font-size: 0.95rem; white-space: nowrap; }
 
 /* ── Footer ── */
 footer {
