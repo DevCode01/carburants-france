@@ -81,6 +81,8 @@ docker compose up -d --build
 | `GET /api/stations?carburant=Gazole&cp=63&limit=200` | Stations avec prix (filtres CP/ville) |
 | `GET /api/nearby?lat=45.77&lon=3.08&carburant=Gazole&litres=50&conso=6&rayon=25` | Station la plus rentable autour d'une position : coût total = litres × prix + aller-retour × conso/100 × prix, trié par coût croissant, avec la plus proche, la moins chère et l'économie réalisée |
 | `GET /api/station?id=123&carburant=Gazole&jours=365` | Historique des prix d'une station (un point par changement de prix, depuis le fichier annuel + collectes) |
+| `GET /api/departements` | Prix moyen par département (dernier snapshot, Corse 2A/2B, DOM regroupés) |
+| `GET /api/top_series` | Top 3 stations par carburant + série journalière de prix (30 j) pour sparklines |
 | `GET /api/stats?jours=30` | Agrégat complet pour la page d'accueil |
 | `GET /api/collectes` | Journal des collectes |
 
