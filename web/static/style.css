@@ -191,6 +191,38 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .hist-meta b { color: var(--text); }
 .hist-chart-wrap { position: relative; height: 280px; }
 .hist-empty { color: var(--muted); text-align: center; padding: 30px 0; }
+.hist-carb-select { margin-right: 8px; padding: 4px 8px; font-size: 12px; }
+.hist-actions { margin-top: 10px; text-align: right; }
+.hist-actions .hist-btn { background: var(--bg); }
+
+.trend { font-size: 11px; font-weight: 600; margin: 2px 0; }
+.trend-up { color: #f87171; }
+.trend-down { color: #4ade80; }
+
+/* ── Carte départementale ── */
+.dep-wrap { position: relative; }
+.dep-map { height: 420px; }
+.dep-legend {
+    position: absolute; bottom: 12px; left: 12px; z-index: 1000;
+    background: rgba(11, 17, 32, .92); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 11px; color: var(--muted);
+    display: flex; flex-direction: column; gap: 3px;
+}
+.dep-legend .lg-row { display: flex; align-items: center; gap: 6px; }
+.dep-legend .lg-swatch { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+.dep-result { margin-top: 12px; }
+.dep-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.dep-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 12px; font-size: 13px;
+}
+.dep-item .d-ville { font-weight: 600; }
+.dep-item .d-adresse { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.dep-item .d-prix { font-weight: 700; white-space: nowrap; }
+
+.top-item .spark { flex: 0 0 auto; opacity: .85; }
+.top-item .spark-svg { display: block; }
 
 /* ── Top grid ── */
 .top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }

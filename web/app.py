@@ -17,7 +17,7 @@ import json
 import math
 import os
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from flask import Flask, jsonify, render_template, request
 
@@ -302,6 +302,47 @@ def api_station():
     })
 
 
+@app.route("/api/departements")
+def api_departements():
+    """Prix moyen par département (dernier snapshot).
+
+    Retourne {code_departement: {carburant: {moyen, nb}}}. La Corse est
+    séparée en 2A/2B (heuristique CP < 20200 → 2A), les DOM regroupés en 97.
+    """
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT s.cp, p.carburant, p.valeur
+               FROM prix p JOIN stations s ON s.id = p.station_id
+               WHERE p.date_snap = (SELECT MAX(date_snap) FROM prix)
+                 AND s.cp IS NOT NULL"""
+        ).fetchall()
+
+    agg: dict[str, dict[str, list[float]]] = {}
+    for r in rows:
+        cp = r["cp"].strip()
+        dep = None
+        if len(cp) >= 2:
+            if cp.startswith("20") and len(cp) >= 3:
+                dep = "2A" if int(cp[2]) <= 1 else "2B"
+            elif cp.startswith("97") and len(cp) >= 3:
+                dep = "97"  # Outre-mer (regroupé)
+            else:
+                dep = cp[:2]
+        if dep is None:
+            continue
+        agg.setdefault(dep, {}).setdefault(r["carburant"], []).append(r["valeur"])
+
+    out: dict[str, dict[str, dict]] = {}
+    for dep, carbs in agg.items():
+        out[dep] = {}
+        for carb, vals in carbs.items():
+            out[dep][carb] = {
+                "moyen": round(sum(vals) / len(vals), 3),
+                "nb": len(vals),
+            }
+    return jsonify(out)
+
+
 @app.route("/api/stats")
 def api_stats():
     """Agrégat complet pour la page d'accueil."""
@@ -329,8 +370,51 @@ def api_stats():
         "historique": hist,
         "baril": baril,
         "top_meilleur_prix": top,
+        "tendances": _tendances(),
         "couleurs": COULEURS,
     })
+
+
+@app.route("/api/top_series")
+def api_top_series():
+    """Top 3 stations par carburant + leur série de prix (30 jours).
+
+    Série journalière reconstruite (valeur en vigueur chaque jour).
+    """
+    out = {}
+    with db() as conn:
+        for carb in ["Gazole", "SP95", "E10", "SP98", "E85"]:
+            top = conn.execute(
+                """SELECT s.id, s.ville, s.adresse, p.valeur
+                   FROM prix p JOIN stations s ON s.id = p.station_id
+                   WHERE p.carburant = ? AND p.date_snap = (SELECT MAX(date_snap) FROM prix)
+                   ORDER BY p.valeur ASC LIMIT 3""",
+                (carb,),
+            ).fetchall()
+            stations = []
+            for st in top:
+                # valeur en vigueur chaque jour : dernier prix connu <= date
+                series = conn.execute(
+                    """WITH RECURSIVE jours(d) AS (
+                           SELECT date('now', ?)
+                           UNION ALL SELECT date(d, '+1 day') FROM jours WHERE d < date('now')
+                       )
+                       SELECT j.d AS date,
+                              (SELECT h.valeur FROM historique_stations h
+                               WHERE h.station_id = ? AND h.carburant = ?
+                                 AND h.date <= j.d
+                               ORDER BY h.date DESC LIMIT 1) AS valeur
+                       FROM jours j""",
+                    (f'-{29} days', st["id"], carb),
+                ).fetchall()
+                ech = series[::2]
+                stations.append({
+                    "id": st["id"], "ville": st["ville"], "adresse": st["adresse"],
+                    "prix": st["valeur"], "serie": [r["valeur"] for r in ech if r["valeur"] is not None],
+                    "dates": [r["date"] for r in ech if r["valeur"] is not None],
+                })
+            out[carb] = stations
+    return jsonify(out)
 
 
 @app.route("/api/collectes")
@@ -350,11 +434,42 @@ def _snapshot() -> dict:
             """SELECT carburant, ROUND(AVG(valeur),3) AS moyen,
                       ROUND(MIN(valeur),3) AS min, ROUND(MAX(valeur),3) AS max,
                       COUNT(*) AS nb
-               FROM prix WHERE date_snap = (SELECT MAX(date_snap) FROM prix)
-               GROUP BY carburant ORDER BY moyen"""
+              FROM prix WHERE date_snap = (SELECT MAX(date_snap) FROM prix)
+              GROUP BY carburant ORDER BY moyen"""
         ).fetchall()
         last = conn.execute("SELECT MAX(date_snap) AS d FROM prix").fetchone()["d"]
     return {"date": last, "carburants": [dict(r) for r in rows]}
+
+
+def _tendances() -> dict:
+    """Variation du prix moyen sur 7 jours (dernier jour vs -7 jours).
+
+    Lit la table historique (moyennes journalières) : {carburant: variation €/L}.
+    """
+    with db() as conn:
+        last = conn.execute("SELECT MAX(date) AS d FROM historique").fetchone()["d"]
+        if not last:
+            return {}
+        maintn = conn.execute(
+            "SELECT carburant, prix_moyen AS m FROM historique WHERE date = ?",
+            (last,),
+        ).fetchall()
+        date_avant = (datetime.fromisoformat(last).date() - timedelta(days=7)).isoformat()
+        avant = conn.execute(
+            "SELECT carburant, prix_moyen AS m FROM historique WHERE date = ?",
+            (date_avant,),
+        ).fetchall()
+    out = {}
+    m_map = {r["carburant"]: r["m"] for r in maintn}
+    a_map = {r["carburant"]: r["m"] for r in avant}
+    for c, m in m_map.items():
+        a = a_map.get(c)
+        out[c] = {
+            "variation": round(m - a, 3) if a else None,
+            "maintenant": round(m, 3),
+            "avant": round(a, 3) if a else None,
+        }
+    return out
 
 
 def _historique(jours: int) -> dict:

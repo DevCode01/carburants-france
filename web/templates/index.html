@@ -65,6 +65,27 @@
             <div id="map" class="map"></div>
         </section>
 
+        <!-- Carte choroplèthe : prix moyens par département -->
+        <section class="card">
+            <div class="card-head">
+                <h2>🗺️ Prix moyens par département <span class="hint">(clique un département pour voir ses stations)</span></h2>
+                <select id="depCarburant" class="select">
+                    <option value="Gazole" selected>Gazole</option>
+                    <option value="SP95">SP95</option>
+                    <option value="E10">E10</option>
+                    <option value="SP98">SP98</option>
+                    <option value="E85">E85</option>
+                    <option value="GPLc">GPLc</option>
+                </select>
+            </div>
+            <div class="dep-wrap">
+                <div id="depMap" class="map dep-map"></div>
+                <div class="dep-legend" id="depLegend"></div>
+            </div>
+            <p id="dep-info" class="nearby-status">La France colorée : <b>vert</b> = moins cher, <b>rouge</b> = plus cher. Clic sur un département pour voir ses stations et leur prix.</p>
+            <div id="dep-result" class="dep-result hidden"></div>
+        </section>
+
         <!-- Station la plus rentable -->
         <section class="card">
             <div class="card-head">
@@ -102,11 +123,24 @@
         <div class="hist-modal-box">
             <div class="hist-modal-head">
                 <h3 id="hist-title">📈 Historique</h3>
-                <button id="hist-close" class="hist-close" aria-label="Fermer">✕</button>
+                <div>
+                    <select id="hist-carb" class="select hist-carb-select">
+                        <option value="Gazole">Gazole</option>
+                        <option value="SP95">SP95</option>
+                        <option value="E10">E10</option>
+                        <option value="SP98">SP98</option>
+                        <option value="E85">E85</option>
+                        <option value="GPLc">GPLc</option>
+                    </select>
+                    <button id="hist-close" class="hist-close" aria-label="Fermer">✕</button>
+                </div>
             </div>
             <div id="hist-meta" class="hist-meta"></div>
             <div class="hist-chart-wrap"><canvas id="hist-chart"></canvas></div>
             <p id="hist-empty" class="hist-empty hidden">Aucun historique pour ce carburant.</p>
+            <div class="hist-actions">
+                <button id="hist-csv" class="hist-btn">⬇️ Export CSV</button>
+            </div>
         </div>
     </div>
 

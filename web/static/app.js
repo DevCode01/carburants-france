@@ -7,6 +7,7 @@ const state = {
     mapLayer: null,
     mapCarburant: 'Gazole',
     nearby: { pos: null, layer: null },
+    sparkLoaded: false,
 };
 
 const COULEURS = {
@@ -27,13 +28,14 @@ async function loadStats() {
         const res = await fetch('/api/stats?jours=' + state.histJours);
         const data = await res.json();
         state.snap = data.snapshot;
-        renderStrip(data.snapshot);
+        renderStrip(data.snapshot, data.tendances);
         renderPrixChart(data.historique);
         renderBarilChart(data.baril);
         renderTop(data.top_meilleur_prix);
         renderHeader(data);
         loadMap();
         initNearby();
+        loadDepMap();
     } catch (e) {
         console.error('Erreur chargement stats:', e);
     }
@@ -51,20 +53,30 @@ function renderHeader(data) {
 }
 
 /* ─────────────────── Bandeau prix ─────────────────── */
-function renderStrip(snap) {
+function renderStrip(snap, tendances) {
     const strip = document.getElementById('price-strip');
     if (!snap || !snap.carburants || !snap.carburants.length) {
         strip.innerHTML = '<div class="strip-loading">Aucune donnée — première collecte en cours…</div>';
         return;
     }
     const diff = snap.date;
-    strip.innerHTML = snap.carburants.map(c => `
+    strip.innerHTML = snap.carburants.map(c => {
+        const t = (tendances || {})[c.carburant];
+        let trend = '';
+        if (t && t.variation !== null) {
+            const up = t.variation > 0;
+            const cls = up ? 'trend-up' : 'trend-down';
+            trend = `<div class="trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(t.variation).toFixed(3).replace('.', ',')} € / 7 j</div>`;
+        }
+        return `
         <div class="price-card">
             <div class="name" style="color:${COULEURS[c.carburant] || '#94a3b8'}">${c.carburant}</div>
             <div class="value">${fmt(c.moyen)}</div>
+            ${trend}
             <div class="sub">${c.nb.toLocaleString('fr-FR')} stations</div>
             <div class="range">min ${fmt(c.min)} · max ${fmt(c.max)}</div>
-        </div>`).join('') + `<div style="display:none">${diff}</div>`;
+        </div>`;
+    }).join('') + `<div style="display:none">${diff}</div>`;
 }
 
 /* ─────────────────── Graphique prix ─────────────────── */
@@ -247,6 +259,46 @@ function renderTop(top) {
                 </div>`).join('')
             : '<div class="top-item"><span class="where" style="color:#64748b">Aucune station</span></div>'}
         </div>`).join('');
+
+    // sparklines : séries 30 j des top 3 (charge une seule fois)
+    if (!state.sparkLoaded) {
+        state.sparkLoaded = true;
+        fetch('/api/top_series').then(r => r.json()).then(d => renderSparklines(d)).catch(() => {});
+    }
+}
+
+function renderSparklines(data) {
+    Object.entries(data).forEach(([carb, stations]) => {
+        const col = [...document.querySelectorAll('.top-col')].find(c => c.querySelector('h3')?.textContent === carb);
+        if (!col) return;
+        const items = [...col.querySelectorAll('.top-item')];
+        stations.forEach((s, i) => {
+            const item = items[i];
+            if (!item || !s.serie || s.serie.length < 2) return;
+            const svg = sparkSvg(s.serie, COULEURS[carb] || '#94a3b8');
+            const wrap = document.createElement('div');
+            wrap.className = 'spark';
+            wrap.title = 'Évolution 30 j';
+            wrap.innerHTML = svg;
+            item.appendChild(wrap);
+        });
+    });
+}
+
+function sparkSvg(vals, color) {
+    const w = 56, h = 16, pad = 1;
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const span = (max - min) || 1;
+    const pts = vals.map((v, i) => {
+        const x = pad + (i / (vals.length - 1)) * (w - 2 * pad);
+        const y = h - pad - ((v - min) / span) * (h - 2 * pad);
+        return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    const up = vals[vals.length - 1] >= vals[0];
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="spark-svg">
+        <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${pts.split(' ').pop().split(',')[0]}" cy="${pts.split(' ').pop().split(',')[1]}" r="2" fill="${up ? color : color}" opacity="1"/>
+    </svg>`;
 }
 
 /* ─────────────────── Station la plus rentable ─────────────────── */
@@ -407,6 +459,123 @@ function renderNearbyMap(data) {
     });
 }
 
+/* ─────────────────── Carte choroplèthe par département ─────────────────── */
+let depMap = null, depGeo = null, depData = null, depState = { carb: 'Gazole' };
+
+function depColor(v, min, max) {
+    // interpolation : vert (bas) → orange → rouge (haut)
+    const t = max === min ? 0.5 : (v - min) / (max - min);
+    const r = Math.round(34 + (239 - 34) * t);
+    const g = Math.round(197 - 153 * t);
+    const b = Math.round(94 - 26 * t);
+    return `rgb(${r},${g},${b})`;
+}
+
+function renderDepLegend(min, max) {
+    const el = document.getElementById('depLegend');
+    const stops = [0, 0.25, 0.5, 0.75, 1];
+    el.innerHTML = '<div class="lg-row">Moins cher</div>' +
+        stops.map(t => {
+            const r = Math.round(34 + (239 - 34) * t);
+            const g = Math.round(197 - 153 * t);
+            const b = Math.round(94 - 26 * t);
+            const v = min + t * (max - min);
+            return `<div class="lg-row"><span class="lg-swatch" style="background:rgb(${r},${g},${b})"></span>${v.toFixed(3).replace('.', ',')} €</div>`;
+        }).join('') +
+        '<div class="lg-row">Plus cher</div>';
+}
+
+async function loadDepMap() {
+    if (!depGeo) {
+        const res = await fetch('/static/departements.geojson');
+        depGeo = await res.json();
+    }
+    const res = await fetch('/api/departements');
+    depData = await res.json();
+
+    if (!depMap) {
+        depMap = L.map('depMap', { zoomControl: true, attributionControl: false }).setView([46.6, 2.5], 6);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            subdomains: 'abcd', maxZoom: 19,
+        }).addTo(depMap);
+    }
+    paintDepMap();
+}
+
+function paintDepMap() {
+    if (!depGeo || !depMap) return;
+    const carb = depState.carb;
+    const vals = Object.values(depData)
+        .map(d => d[carb] && d[carb].moyen)
+        .filter(v => v !== undefined && v !== null);
+    if (!vals.length) return;
+    const min = Math.min(...vals), max = Math.max(...vals);
+
+    // legend
+    renderDepLegend(min, max);
+
+    // suppression des anciennes couches
+    depMap.eachLayer(l => {
+        if (l.feature && l.feature.properties && l.feature.properties.code) depMap.removeLayer(l);
+    });
+
+    L.geoJSON(depGeo, {
+        style: f => {
+            const code = f.properties.code;
+            const d = depData[code];
+            const v = d && d[carb] ? d[carb].moyen : null;
+            return {
+                fillColor: v !== null ? depColor(v, min, max) : '#1e293b',
+                weight: 0.8,
+                opacity: 0.6,
+                color: '#0b1120',
+                fillOpacity: v !== null ? 0.85 : 0.25,
+            };
+        },
+        onEachFeature: (f, layer) => {
+            const code = f.properties.code;
+            const nom = f.properties.nom;
+            const d = depData[code];
+            const v = d && d[carb] ? d[carb].moyen : null;
+            layer.bindPopup(`<b>${code} — ${nom}</b><br>` +
+                (v !== null
+                    ? `${carb} : <b style="color:${COULEURS[carb]}">${fmt(v)}</b> moyen · ${d[carb].nb} stations`
+                    : 'Aucune station déclarée'));
+            layer.on('click', () => showDepStations(code, nom));
+            layer.on('mouseover', e => { layer.setStyle({ weight: 1.6, color: '#fff', fillOpacity: 0.95 }); layer.bringToFront(); });
+            layer.on('mouseout', () => paintDepMap());
+        },
+    }).addTo(depMap);
+}
+
+async function showDepStations(code, nom) {
+    const info = document.getElementById('dep-info');
+    const result = document.getElementById('dep-result');
+    info.innerHTML = `📂 Chargement des stations du <b>${nom}</b> (${code})…`;
+    result.classList.remove('hidden');
+    try {
+        const res = await fetch(`/api/stations?carburant=${encodeURIComponent(depState.carb)}&cp=${code}&limit=30`);
+        const data = await res.json();
+        const color = COULEURS[depState.carb] || '#3b82f6';
+        if (!data.stations.length) {
+            info.innerHTML = `Aucune station vendant du <b>${depState.carb}</b> dans le ${nom} (${code}).`;
+            result.innerHTML = '';
+            return;
+        }
+        info.innerHTML = `<b>${nom}</b> (${code}) — ${data.stations.length} stations au <b>${depState.carb}</b> :`;
+        result.innerHTML = '<div class="dep-list">' + data.stations.map(s => `
+            <div class="dep-item">
+                <div>
+                    <div class="d-ville">${s.ville}</div>
+                    <div class="d-adresse">${s.adresse || ''}</div>
+                </div>
+                <div class="d-prix" style="color:${color}">${fmt(s.valeur)}</div>
+            </div>`).join('') + '</div>';
+    } catch (e) {
+        info.innerHTML = '❌ Erreur : ' + e.message;
+    }
+}
+
 /* ─────────────────── Events ─────────────────── */
 document.querySelectorAll('.range-picker button').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -425,82 +594,113 @@ document.getElementById('mapCarburant').addEventListener('change', e => {
     fetchStations();
 });
 
+document.getElementById('depCarburant').addEventListener('change', e => {
+    depState.carb = e.target.value;
+    paintDepMap();
+});
+
 /* ─────────────────── Historique station (modale) ─────────────────── */
 let histChart = null;
+let histCurrent = null;  // { id, carb, ville, data }
 
 async function openStationHistory(id, carb, ville) {
     const modal = document.getElementById('hist-modal');
     const title = document.getElementById('hist-title');
     const meta = document.getElementById('hist-meta');
     const empty = document.getElementById('hist-empty');
+    document.getElementById('hist-carb').value = carb;
     modal.classList.remove('hidden');
     empty.classList.add('hidden');
     title.textContent = '📈 Historique — ' + (ville || 'station');
     meta.textContent = 'Chargement…';
+    histCurrent = { id, carb, ville };
 
     try {
         const res = await fetch('/api/station?id=' + id + '&carburant=' + encodeURIComponent(carb));
         const data = await res.json();
         if (data.error) throw new Error(data.error);
-
-        const pts = data.historique || [];
-        const actuel = data.prix_actuel;
-        meta.innerHTML = `<b>${data.station.ville}</b> — ${data.station.adresse || ''} · ${data.carburant}` +
-            (actuel ? ` · prix actuel <b style="color:${data.couleur}">${fmt(actuel)}</b>` : '');
-
-        if (pts.length < 2) {
-            empty.textContent = 'Pas encore assez de données (moins de 2 relevés). Reviens dans quelques jours !';
-            empty.classList.remove('hidden');
-            if (histChart) { histChart.destroy(); histChart = null; }
-            return;
-        }
-
-        if (histChart) histChart.destroy();
-        const ctx = document.getElementById('hist-chart').getContext('2d');
-        histChart = new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: pts.map(p => p.date),
-                datasets: [{
-                    label: data.carburant + ' (€/L)',
-                    data: pts.map(p => p.valeur),
-                    borderColor: data.couleur,
-                    backgroundColor: data.couleur + '22',
-                    fill: true,
-                    tension: 0.25,
-                    pointRadius: 3,
-                    pointHoverRadius: 5,
-                }],
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: c => ' ' + c.parsed.y.toFixed(3).replace('.', ',') + ' €/L',
-                        },
-                    },
-                },
-                scales: {
-                    x: {
-                        ticks: { color: '#7d8597', maxTicksLimit: 8, font: { size: 10 } },
-                        grid: { color: 'rgba(255,255,255,.04)' },
-                    },
-                    y: {
-                        ticks: {
-                            color: '#7d8597', font: { size: 10 },
-                            callback: v => v.toFixed(2).replace('.', ',') + ' €',
-                        },
-                        grid: { color: 'rgba(255,255,255,.06)' },
-                    },
-                },
-            },
-        });
+        histCurrent.data = data;
+        renderHistModal(data);
     } catch (e) {
         meta.textContent = '❌ Erreur : ' + e.message;
     }
+}
+
+function renderHistModal(data) {
+    const meta = document.getElementById('hist-meta');
+    const empty = document.getElementById('hist-empty');
+    const pts = data.historique || [];
+    const actuel = data.prix_actuel;
+    meta.innerHTML = `<b>${data.station.ville}</b> — ${data.station.adresse || ''} · ${data.carburant}` +
+        (actuel ? ` · prix actuel <b style="color:${data.couleur}">${fmt(actuel)}</b>` : '');
+
+    if (pts.length < 2) {
+        empty.textContent = 'Pas encore assez de données (moins de 2 relevés). Reviens dans quelques jours !';
+        empty.classList.remove('hidden');
+        if (histChart) { histChart.destroy(); histChart = null; }
+        return;
+    }
+
+    if (histChart) histChart.destroy();
+    const ctx = document.getElementById('hist-chart').getContext('2d');
+    histChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: pts.map(p => p.date),
+            datasets: [{
+                label: data.carburant + ' (€/L)',
+                data: pts.map(p => p.valeur),
+                borderColor: data.couleur,
+                backgroundColor: data.couleur + '22',
+                fill: true,
+                tension: 0.25,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: c => ' ' + c.parsed.y.toFixed(3).replace('.', ',') + ' €/L',
+                    },
+                },
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#7d8597', maxTicksLimit: 8, font: { size: 10 } },
+                    grid: { color: 'rgba(255,255,255,.04)' },
+                },
+                y: {
+                    ticks: {
+                        color: '#7d8597', font: { size: 10 },
+                        callback: v => v.toFixed(2).replace('.', ',') + ' €',
+                    },
+                    grid: { color: 'rgba(255,255,255,.06)' },
+                },
+            },
+        },
+    });
+}
+
+function exportHistCsv() {
+    if (!histCurrent || !histCurrent.data) return;
+    const d = histCurrent.data;
+    const rows = [['station_id', 'ville', 'adresse', 'carburant', 'date', 'prix_euro_l']];
+    (d.historique || []).forEach(p => {
+        rows.push([d.station.id, d.station.ville, (d.station.adresse || '').replace(/"/g, '""'),
+            d.carburant, p.date, p.valeur.toFixed(3).replace('.', ',')]);
+    });
+    const csv = rows.map(r => r.map(c => /[",;\n]/.test(String(c)) ? `"${c}"` : c).join(';')).join('\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `historique_${d.station.ville.replace(/\s+/g, '_')}_${d.carburant}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
 }
 
 // Délégation : clic sur n'importe quel bouton .hist-btn (popups inclus)
@@ -516,6 +716,10 @@ document.getElementById('hist-modal').addEventListener('click', e => {
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') document.getElementById('hist-modal').classList.add('hidden');
 });
+document.getElementById('hist-carb').addEventListener('change', e => {
+    if (histCurrent) openStationHistory(histCurrent.id, e.target.value, histCurrent.ville);
+});
+document.getElementById('hist-csv').addEventListener('click', exportHistCsv);
 
 /* ─────────────────── Polling (1 min) ─────────────────── */
 loadStats();
