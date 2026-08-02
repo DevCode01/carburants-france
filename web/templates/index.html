@@ -97,6 +97,19 @@
         </section>
     </main>
 
+    <!-- Modale historique station -->
+    <div id="hist-modal" class="hist-modal hidden">
+        <div class="hist-modal-box">
+            <div class="hist-modal-head">
+                <h3 id="hist-title">📈 Historique</h3>
+                <button id="hist-close" class="hist-close" aria-label="Fermer">✕</button>
+            </div>
+            <div id="hist-meta" class="hist-meta"></div>
+            <div class="hist-chart-wrap"><canvas id="hist-chart"></canvas></div>
+            <p id="hist-empty" class="hist-empty hidden">Aucun historique pour ce carburant.</p>
+        </div>
+    </div>
+
     <footer>
         <p>Données officielles <a href="https://www.prix-carburants.gouv.fr/rubrique/opendata" target="_blank" rel="noopener">prix-carburants.gouv.fr</a> (fichier instantané) · Baril Brent via Yahoo Finance · Mise à jour automatique</p>
     </footer>

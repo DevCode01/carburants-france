@@ -257,6 +257,51 @@ def api_stations():
     return jsonify({"carburant": carb, "stations": [dict(r) for r in rows]})
 
 
+@app.route("/api/station")
+def api_station():
+    """Historique des prix d'une station (station par station).
+
+    Paramètres : id (station), carburant (défaut Gazole), jours (défaut 365).
+    """
+    try:
+        sid = int(request.args.get("id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "paramètre id requis"}), 400
+    carb = request.args.get("carburant", "Gazole")
+    jours = min(int(request.args.get("jours", 365)), 730)
+    debut = (date.today() - timedelta(days=jours - 1)).isoformat()
+
+    with db() as conn:
+        station = conn.execute(
+            "SELECT id, adresse, ville, cp, lat, lon FROM stations WHERE id = ?",
+            (sid,),
+        ).fetchone()
+        if station is None:
+            return jsonify({"error": "station inconnue"}), 404
+
+        rows = conn.execute(
+            """SELECT date, valeur FROM historique_stations
+               WHERE station_id = ? AND carburant = ? AND date >= ?
+               ORDER BY date""",
+            (sid, carb, debut),
+        ).fetchall()
+
+        actuel = conn.execute(
+            """SELECT valeur, maj FROM prix
+               WHERE station_id = ? AND carburant = ? AND date_snap = (SELECT MAX(date_snap) FROM prix)""",
+            (sid, carb),
+        ).fetchone()
+
+    return jsonify({
+        "station": dict(station),
+        "carburant": carb,
+        "couleur": COULEURS.get(carb, "#3b82f6"),
+        "historique": [{"date": r["date"], "valeur": r["valeur"]} for r in rows],
+        "prix_actuel": actuel["valeur"] if actuel else None,
+        "maj": actuel["maj"] if actuel else None,
+    })
+
+
 @app.route("/api/stats")
 def api_stats():
     """Agrégat complet pour la page d'accueil."""

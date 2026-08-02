@@ -227,7 +227,8 @@ function renderMarkers(stations, carb) {
             ${s.adresse || ''}<br>
             <span style="color:${color};font-weight:700">${fmt(s.valeur)}</span>
             <small>${carb}</small><br>
-            ${s.pop === 'A' ? '🛣️ Autoroute' : ''} ${s.automate24 ? '⏰ 24/24' : ''}
+            ${s.pop === 'A' ? '🛣️ Autoroute' : ''} ${s.automate24 ? '⏰ 24/24' : ''}<br>
+            <button class="hist-btn" data-id="${s.id}" data-carb="${encodeURIComponent(carb)}" data-ville="${encodeURIComponent(s.ville)}">📈 Historique</button>
         `);
         state.mapLayer.addLayer(marker);
     });
@@ -422,6 +423,98 @@ document.querySelectorAll('.range-picker button').forEach(btn => {
 document.getElementById('mapCarburant').addEventListener('change', e => {
     state.mapCarburant = e.target.value;
     fetchStations();
+});
+
+/* ─────────────────── Historique station (modale) ─────────────────── */
+let histChart = null;
+
+async function openStationHistory(id, carb, ville) {
+    const modal = document.getElementById('hist-modal');
+    const title = document.getElementById('hist-title');
+    const meta = document.getElementById('hist-meta');
+    const empty = document.getElementById('hist-empty');
+    modal.classList.remove('hidden');
+    empty.classList.add('hidden');
+    title.textContent = '📈 Historique — ' + (ville || 'station');
+    meta.textContent = 'Chargement…';
+
+    try {
+        const res = await fetch('/api/station?id=' + id + '&carburant=' + encodeURIComponent(carb));
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        const pts = data.historique || [];
+        const actuel = data.prix_actuel;
+        meta.innerHTML = `<b>${data.station.ville}</b> — ${data.station.adresse || ''} · ${data.carburant}` +
+            (actuel ? ` · prix actuel <b style="color:${data.couleur}">${fmt(actuel)}</b>` : '');
+
+        if (pts.length < 2) {
+            empty.textContent = 'Pas encore assez de données (moins de 2 relevés). Reviens dans quelques jours !';
+            empty.classList.remove('hidden');
+            if (histChart) { histChart.destroy(); histChart = null; }
+            return;
+        }
+
+        if (histChart) histChart.destroy();
+        const ctx = document.getElementById('hist-chart').getContext('2d');
+        histChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: pts.map(p => p.date),
+                datasets: [{
+                    label: data.carburant + ' (€/L)',
+                    data: pts.map(p => p.valeur),
+                    borderColor: data.couleur,
+                    backgroundColor: data.couleur + '22',
+                    fill: true,
+                    tension: 0.25,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                }],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: c => ' ' + c.parsed.y.toFixed(3).replace('.', ',') + ' €/L',
+                        },
+                    },
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#7d8597', maxTicksLimit: 8, font: { size: 10 } },
+                        grid: { color: 'rgba(255,255,255,.04)' },
+                    },
+                    y: {
+                        ticks: {
+                            color: '#7d8597', font: { size: 10 },
+                            callback: v => v.toFixed(2).replace('.', ',') + ' €',
+                        },
+                        grid: { color: 'rgba(255,255,255,.06)' },
+                    },
+                },
+            },
+        });
+    } catch (e) {
+        meta.textContent = '❌ Erreur : ' + e.message;
+    }
+}
+
+// Délégation : clic sur n'importe quel bouton .hist-btn (popups inclus)
+document.addEventListener('click', e => {
+    const btn = e.target.closest('.hist-btn');
+    if (btn) openStationHistory(btn.dataset.id, decodeURIComponent(btn.dataset.carb), decodeURIComponent(btn.dataset.ville));
+    const close = e.target.closest('#hist-close');
+    if (close) document.getElementById('hist-modal').classList.add('hidden');
+});
+document.getElementById('hist-modal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') document.getElementById('hist-modal').classList.add('hidden');
 });
 
 /* ─────────────────── Polling (1 min) ─────────────────── */

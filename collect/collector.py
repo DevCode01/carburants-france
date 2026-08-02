@@ -92,6 +92,14 @@ CREATE TABLE IF NOT EXISTS historique (
     nb_stations INTEGER NOT NULL,
     PRIMARY KEY (date, carburant)
 );
+CREATE TABLE IF NOT EXISTS historique_stations (
+    station_id  INTEGER NOT NULL REFERENCES stations(id),
+    carburant   TEXT NOT NULL,
+    date        TEXT NOT NULL,
+    valeur      REAL NOT NULL,
+    PRIMARY KEY (station_id, carburant, date)
+);
+CREATE INDEX IF NOT EXISTS idx_hist_station_carb ON historique_stations(station_id, carburant, date);
 CREATE TABLE IF NOT EXISTS baril (
     date        TEXT PRIMARY KEY,
     prix_brent  REAL NOT NULL
@@ -227,6 +235,9 @@ def collect_carburants(conn: sqlite3.Connection) -> int:
     with open(SNAPSHOT_CACHE, "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False)
 
+    # Historique station par station : un point par changement de prix
+    maj_historique_stations(conn, stations)
+
     log_collect(conn, "carburants", len(stations))
     return len(stations)
 
@@ -348,6 +359,114 @@ def backfill_historique(conn: sqlite3.Connection) -> int:
     return n_jours
 
 
+# ─────────────────────── Historique station par station ────────────────────────
+
+def backfill_historique_stations(conn: sqlite3.Connection, zip_path: str | None = None) -> int:
+    """Construit l'historique des prix par station depuis le fichier annuel.
+
+    Chaque événement <prix> (station, carburant, date maj, valeur) devient un
+    point de la série de la station. Un seul point par (station, carburant,
+    date) : le dernier événement du jour gagne (INSERT OR REPLACE).
+    """
+    if zip_path and os.path.exists(zip_path):
+        print(f"📂 Lecture du fichier annuel local {zip_path}…")
+        raw = open(zip_path, "rb").read()
+    else:
+        print("⬇️  Téléchargement du fichier annuel (~23 Mo)…")
+        raw = http_get(URL_ANNEE, timeout=300)
+
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        xml_name = z.namelist()[0]
+        print(f"📄 Parsing {xml_name}…")
+
+        batch: list[tuple[int, str, str, float]] = []
+        n_total = 0
+        ctx = ET.iterparse(io.BytesIO(z.read(xml_name)), events=("start", "end"))
+        station_courante = 0
+        with conn:
+            for evt, elem in ctx:
+                if evt == "start" and elem.tag == "pdv":
+                    station_courante = int(elem.get("id", "0"))
+                elif evt == "end" and elem.tag == "prix":
+                    cid = int(elem.get("id", "0"))
+                    nom = CARBURANTS.get(cid)
+                    if nom is None:
+                        elem.clear()
+                        continue
+                    try:
+                        valeur = float(elem.get("valeur", "0"))
+                    except ValueError:
+                        elem.clear()
+                        continue
+                    if valeur <= 0:
+                        elem.clear()
+                        continue
+                    jour = (elem.get("maj") or "")[:10]
+                    if not jour:
+                        elem.clear()
+                        continue
+                    batch.append((station_courante, nom, jour, valeur))
+                    elem.clear()
+                    if len(batch) >= 20_000:
+                        conn.executemany(
+                            """INSERT OR REPLACE INTO historique_stations
+                               (station_id, carburant, date, valeur) VALUES (?,?,?,?)""",
+                            batch,
+                        )
+                        n_total += len(batch)
+                        batch.clear()
+                elif evt == "end" and elem.tag == "pdv":
+                    elem.clear()
+            if batch:
+                conn.executemany(
+                    """INSERT OR REPLACE INTO historique_stations
+                       (station_id, carburant, date, valeur) VALUES (?,?,?,?)""",
+                    batch,
+                )
+                n_total += len(batch)
+
+    n_lignes = conn.execute("SELECT COUNT(*) FROM historique_stations").fetchone()[0]
+    log_collect(conn, "backfill_stations", detail=f"{n_total} événements → {n_lignes} points (station, carburant, date)")
+    print(f"✅ Historique stations : {n_total} événements insérés → {n_lignes} points uniques")
+    return n_lignes
+
+
+def maj_historique_stations(conn: sqlite3.Connection, stations: list[dict]) -> int:
+    """Mise à jour incrémentale : insère un point quand le prix d'une station a changé.
+
+    Compare le prix actuel au dernier prix connu de la station/carburant ;
+    si différent, on ajoute un point daté d'aujourd'hui (et on met à jour
+    l'état courant). N'insère rien si le prix est inchangé.
+    """
+    today = date.today().isoformat()
+    # Dernier prix connu par (station, carburant)
+    rows = conn.execute(
+        """SELECT h.station_id, h.carburant, h.valeur
+           FROM historique_stations h
+           JOIN (SELECT station_id, carburant, MAX(date) AS d
+                 FROM historique_stations GROUP BY station_id, carburant) m
+             ON m.station_id = h.station_id AND m.carburant = h.carburant AND m.d = h.date"""
+    ).fetchall()
+    dernier: dict[tuple[int, str], float] = {(r[0], r[1]): r[2] for r in rows}
+
+    inserts = 0
+    with conn:
+        for s in stations:
+            for p in s["prix"]:
+                key = (s["id"], p["carburant"])
+                if abs(dernier.get(key, -1.0) - p["valeur"]) > 1e-9:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO historique_stations
+                           (station_id, carburant, date, valeur) VALUES (?,?,?,?)""",
+                        (s["id"], p["carburant"], today, p["valeur"]),
+                    )
+                    dernier[key] = p["valeur"]
+                    inserts += 1
+    if inserts:
+        log_collect(conn, "hist_stations", detail=f"{inserts} changements de prix enregistrés")
+    return inserts
+
+
 # ─────────────────────────── Cours du baril ──────────────────────────
 
 def collect_baril(conn: sqlite3.Connection) -> float | None:
@@ -402,6 +521,11 @@ def main():
     elif "--backfill" in args:
         n = backfill_historique(conn)
         print(f"✅ Backfill terminé : {n} jours d'historique")
+    elif "--backfill-stations" in args:
+        # Réutilise le ZIP annuel déjà téléchargé si présent (sinon re-télécharge)
+        zip_path = "/tmp/carb_annee.bin" if os.path.exists("/tmp/carb_annee.bin") else None
+        n = backfill_historique_stations(conn, zip_path=zip_path)
+        print(f"✅ Backfill stations terminé : {n} points")
     elif "--baril" in args:
         b = collect_baril(conn)
         print(f"🛢️  Baril Brent : {b} USD")
