@@ -1,0 +1,31 @@
+services:
+  carburants-app:
+    build: .
+    container_name: carburants-app
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./data:/app/data
+    networks:
+      - carburants-net
+
+  carburants-cron:
+    build: .
+    container_name: carburants-cron
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+    networks:
+      - carburants-net
+    # Collecte toutes les 30 minutes (fichier instantané + baril)
+    command: >
+      sh -c "python collect/collector.py --init
+      && while true; do
+           python collect/collector.py;
+           sleep 1800;
+         done"
+
+networks:
+  carburants-net:
+    driver: bridge

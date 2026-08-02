@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prix Carburants France — Prix à la pompe & baril en direct</title>
+    <meta name="description" content="Visualisez les prix des carburants dans toutes les stations-service de France (Gazole, SP95, E10, SP98, E85) et le cours du baril de pétrole Brent en temps réel.">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header>
+        <div class="header-inner">
+            <div class="logo">⛽ <span>Prix<span class="accent">Carburants</span>France</span></div>
+            <div class="header-meta" id="header-meta">Chargement…</div>
+        </div>
+    </header>
+
+    <main>
+        <!-- Bandeau prix actuels -->
+        <section class="price-strip" id="price-strip">
+            <div class="strip-loading">Chargement des prix…</div>
+        </section>
+
+        <!-- Graphique 1 : évolution des prix moyens -->
+        <section class="card">
+            <div class="card-head">
+                <h2>📈 Évolution des prix moyens à la pompe</h2>
+                <div class="range-picker">
+                    <button data-jours="7">7 j</button>
+                    <button data-jours="30" class="active">30 j</button>
+                    <button data-jours="90">90 j</button>
+                    <button data-jours="365">1 an</button>
+                </div>
+            </div>
+            <div class="chart-wrap"><canvas id="chartPrix"></canvas></div>
+        </section>
+
+        <!-- Graphique 2 : baril vs prix pompe -->
+        <section class="card">
+            <div class="card-head">
+                <h2>🛢️ Baril de Brent vs prix à la pompe</h2>
+                <div class="baril-info" id="baril-info"></div>
+            </div>
+            <div class="chart-wrap"><canvas id="chartBaril"></canvas></div>
+        </section>
+
+        <!-- Carte : stations les moins chères -->
+        <section class="card">
+            <div class="card-head">
+                <h2>🗺️ Carte des meilleurs prix <span class="hint">(top 200 par carburant)</span></h2>
+                <select id="mapCarburant" class="select">
+                    <option value="Gazole">Gazole</option>
+                    <option value="SP95">SP95</option>
+                    <option value="E10">E10</option>
+                    <option value="SP98">SP98</option>
+                    <option value="E85">E85</option>
+                    <option value="GPLc">GPLc</option>
+                </select>
+            </div>
+            <div id="map" class="map"></div>
+        </section>
+
+        <!-- Top meilleurs prix -->
+        <section class="card">
+            <div class="card-head"><h2>🏆 Les meilleurs prix du moment</h2></div>
+            <div class="top-grid" id="top-grid"></div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Données officielles <a href="https://www.prix-carburants.gouv.fr/rubrique/opendata" target="_blank" rel="noopener">prix-carburants.gouv.fr</a> (fichier instantané) · Baril Brent via Yahoo Finance · Mise à jour automatique</p>
+    </footer>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

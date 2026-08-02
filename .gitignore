@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Données locales (base SQLite + caches)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Système
+.DS_Store
+*.log
