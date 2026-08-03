@@ -438,7 +438,15 @@ def _snapshot() -> dict:
               GROUP BY carburant ORDER BY moyen"""
         ).fetchall()
         last = conn.execute("SELECT MAX(date_snap) AS d FROM prix").fetchone()["d"]
-    return {"date": last, "carburants": [dict(r) for r in rows]}
+        nb_stations = conn.execute(
+            """SELECT COUNT(DISTINCT station_id) AS n
+               FROM prix WHERE date_snap = (SELECT MAX(date_snap) FROM prix)"""
+        ).fetchone()["n"]
+    return {
+        "date": last,
+        "nb_stations": nb_stations,
+        "carburants": [dict(r) for r in rows],
+    }
 
 
 def _tendances(jours: int = 7) -> dict:
