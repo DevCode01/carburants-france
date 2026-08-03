@@ -370,7 +370,7 @@ def api_stats():
         "historique": hist,
         "baril": baril,
         "top_meilleur_prix": top,
-        "tendances": _tendances(),
+        "tendances": _tendances(jours),
         "couleurs": COULEURS,
     })
 
@@ -441,10 +441,11 @@ def _snapshot() -> dict:
     return {"date": last, "carburants": [dict(r) for r in rows]}
 
 
-def _tendances() -> dict:
-    """Variation du prix moyen sur 7 jours (dernier jour vs -7 jours).
+def _tendances(jours: int = 7) -> dict:
+    """Variation du prix moyen sur la période demandée.
 
-    Lit la table historique (moyennes journalières) : {carburant: variation €/L}.
+    Compare le dernier jour dispo au point le plus proche d'il y a `jours`
+    jours (table historique, moyennes journalières) : {carburant: variation €/L}.
     """
     with db() as conn:
         last = conn.execute("SELECT MAX(date) AS d FROM historique").fetchone()["d"]
@@ -454,10 +455,11 @@ def _tendances() -> dict:
             "SELECT carburant, prix_moyen AS m FROM historique WHERE date = ?",
             (last,),
         ).fetchall()
-        date_avant = (datetime.fromisoformat(last).date() - timedelta(days=7)).isoformat()
+        cible = (datetime.fromisoformat(last).date() - timedelta(days=jours)).isoformat()
         avant = conn.execute(
-            "SELECT carburant, prix_moyen AS m FROM historique WHERE date = ?",
-            (date_avant,),
+            """SELECT carburant, prix_moyen AS m FROM historique
+               WHERE date = (SELECT MAX(date) FROM historique WHERE date <= ?)""",
+            (cible,),
         ).fetchall()
     out = {}
     m_map = {r["carburant"]: r["m"] for r in maintn}

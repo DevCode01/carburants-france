@@ -28,7 +28,7 @@ async function loadStats() {
         const res = await fetch('/api/stats?jours=' + state.histJours);
         const data = await res.json();
         state.snap = data.snapshot;
-        renderStrip(data.snapshot, data.tendances);
+        renderStrip(data.snapshot, data.tendances, state.histJours);
         renderPrixChart(data.historique);
         renderBarilChart(data.baril);
         renderTop(data.top_meilleur_prix);
@@ -53,20 +53,21 @@ function renderHeader(data) {
 }
 
 /* ─────────────────── Bandeau prix ─────────────────── */
-function renderStrip(snap, tendances) {
+function renderStrip(snap, tendances, periode) {
     const strip = document.getElementById('price-strip');
     if (!snap || !snap.carburants || !snap.carburants.length) {
         strip.innerHTML = '<div class="strip-loading">Aucune donnée — première collecte en cours…</div>';
         return;
     }
     const diff = snap.date;
+    const per = periode === 365 ? '1 an' : (periode || 7) + ' j';
     strip.innerHTML = snap.carburants.map(c => {
         const t = (tendances || {})[c.carburant];
         let trend = '';
         if (t && t.variation !== null) {
             const up = t.variation > 0;
             const cls = up ? 'trend-up' : 'trend-down';
-            trend = `<div class="trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(t.variation).toFixed(3).replace('.', ',')} € / 7 j</div>`;
+            trend = `<div class="trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(t.variation).toFixed(3).replace('.', ',')} € / ${per}</div>`;
         }
         return `
         <div class="price-card">
@@ -584,6 +585,7 @@ document.querySelectorAll('.range-picker button').forEach(btn => {
         state.histJours = parseInt(btn.dataset.jours, 10);
         const res = await fetch('/api/stats?jours=' + state.histJours);
         const data = await res.json();
+        renderStrip(data.snapshot, data.tendances, state.histJours);
         renderPrixChart(data.historique);
         renderBarilChart(data.baril);
     });
