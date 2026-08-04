@@ -79,6 +79,10 @@ docker compose up -d --build
 | `GET /api/historique?jours=30` | Évolution des prix moyens (séries par carburant) |
 | `GET /api/baril?jours=90` | Cours du baril Brent (USD) |
 | `GET /api/stations?carburant=Gazole&cp=63&limit=200` | Stations avec prix (filtres CP/ville) |
+| `GET /api/villes?q=clerm` | Autocomplete de villes (nb de stations par ville) |
+| `GET /api/geo?ville=Clermont-Ferrand` | Géocode une ville (centroïde de ses stations) |
+| `GET /api/trajet?a_lat=48.85&a_lon=2.34&b_lat=43.29&b_lon=5.36&carburant=Gazole&conso=6` | Simulateur de trajet : itinéraire OSRM réel, stations le long du parcours, coût au prix national vs optimisé, économie estimée, top stations |
+| `GET /api/villes_top?carburant=Gazole` | Top 10 villes les moins chères (≥ 3 stations) |
 | `GET /api/nearby?lat=45.77&lon=3.08&carburant=Gazole&litres=50&conso=6&rayon=25` | Station la plus rentable autour d'une position : coût total = litres × prix + aller-retour × conso/100 × prix, trié par coût croissant, avec la plus proche, la moins chère et l'économie réalisée |
 | `GET /api/station?id=123&carburant=Gazole&jours=365` | Historique des prix d'une station (un point par changement de prix, depuis le fichier annuel + collectes) |
 | `GET /api/departements` | Prix moyen par département (dernier snapshot, Corse 2A/2B, DOM regroupés) |

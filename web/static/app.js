@@ -727,8 +727,8 @@ async function calculerTrajet() {
             <div class="t-summary">
                 <div class="t-box"><div class="t-label">Distance</div><div class="t-val">${d.distance_km.toLocaleString('fr-FR')} km</div><div class="t-label">≈ ${d.duree_h} h</div></div>
                 <div class="t-box"><div class="t-label">Carburant nécessaire</div><div class="t-val">${d.litres_necessaires.toLocaleString('fr-FR')} L</div><div class="t-label">${d.carburant}</div></div>
-                <div class="t-box"><div class="t-label">Coût au prix national</div><div class="t-val">${d.cout_domicile ? fmt(d.cout_domicile) : '—'}</div><div class="t-label">${fmt(d.prix_national)}/L</div></div>
-                <div class="t-box t-win"><div class="t-label">💡 En t'arrêtant aux moins chères</div><div class="t-val">${d.cout_optimise ? fmt(d.cout_optimise) : '—'}</div>${eco ? `<div class="t-label" style="color:${eco > 0 ? '#4ade80' : '#f87171'}">${eco > 0 ? '▼' : '▲'} ${fmt(Math.abs(eco))} d'économie</div>` : ''}</div>
+                <div class="t-box"><div class="t-label">Coût au prix national</div><div class="t-val">${d.cout_domicile ? fmt(d.cout_domicile, 2) : '—'}</div><div class="t-label">${fmt(d.prix_national)}/L</div></div>
+                <div class="t-box t-win"><div class="t-label">💡 En t'arrêtant aux moins chères</div><div class="t-val">${d.cout_optimise ? fmt(d.cout_optimise, 2) : '—'}</div>${eco ? `<div class="t-label" style="color:${eco > 0 ? '#4ade80' : '#f87171'}">${eco > 0 ? '▼' : '▲'} ${fmt(Math.abs(eco), 2)} d'économie</div>` : ''}</div>
             </div>`;
         if (d.top_stations && d.top_stations.length) {
             result.innerHTML += `<div class="t-stations"><h4>⛽ Stations les moins chères le long du trajet</h4>
