@@ -602,6 +602,31 @@ document.getElementById('depCarburant').addEventListener('change', e => {
 });
 
 /* ─────────────────── Recherche par ville + Simulateur de trajet ─────────────────── */
+async function loadVillesTop() {
+    const el = document.getElementById('villesTop');
+    try {
+        const r = await fetch('/api/villes_top?carburant=Gazole');
+        const villes = await r.json();
+        if (!villes.length) return;
+        el.innerHTML = `<h4>🏆 Villes les moins chères (Gazole, ≥ 3 stations)</h4>
+            <div class="top-grid villes-top-grid">` + villes.map((v, i) => `
+                <div class="top-col" style="cursor:pointer" data-ville="${v.ville.replace(/"/g, '&quot;')}">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                        <span class="ville" style="font-weight:700">${i + 1}. ${v.ville}</span>
+                        <span class="prix" style="font-weight:800;color:${COULEURS['Gazole']}">${fmt(v.moyen)}</span>
+                    </div>
+                    <small style="color:var(--muted)">min ${fmt(v.min)} · ${v.nb} stations</small>
+                </div>`).join('') + `</div>`;
+        el.querySelectorAll('.villes-top-grid .top-col').forEach(c => {
+            c.addEventListener('click', () => {
+                document.getElementById('villeInput').value = c.dataset.ville;
+                chercherVille(c.dataset.ville);
+            });
+        });
+    } catch (e) { /* silencieux */ }
+}
+loadVillesTop();
+
 function bindAutocomplete(inputId, listId, onSelect) {
     const input = document.getElementById(inputId);
     const list = document.getElementById(listId);
