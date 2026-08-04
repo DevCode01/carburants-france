@@ -111,6 +111,62 @@
             <div id="nearby-result" class="nearby-result hidden"></div>
         </section>
 
+        <!-- Recherche par ville -->
+        <section class="card">
+            <div class="card-head">
+                <h2>🔍 Prix par ville</h2>
+            </div>
+            <div class="nearby-controls">
+                <div class="autocomplete-wrap">
+                    <input type="text" id="villeInput" placeholder="Ex : Clermont-Ferrand, Lyon, Brest…" autocomplete="off" class="input">
+                    <div id="villeList" class="autocomplete-list hidden"></div>
+                </div>
+                <label class="field">Carburant
+                    <select id="villeCarburant" class="select">
+                        <option value="Gazole" selected>Gazole</option>
+                        <option value="SP95">SP95</option>
+                        <option value="E10">E10</option>
+                        <option value="SP98">SP98</option>
+                        <option value="E85">E85</option>
+                        <option value="GPLc">GPLc</option>
+                    </select>
+                </label>
+            </div>
+            <p id="ville-status" class="nearby-status">Tape le nom d'une ville pour voir les prix de ses stations.</p>
+            <div id="ville-result" class="ville-result hidden"></div>
+        </section>
+
+        <!-- Simulateur de trajet -->
+        <section class="card">
+            <div class="card-head">
+                <h2>🛣️ Simulateur de trajet <span class="hint">(où faire le plein ?)</span></h2>
+            </div>
+            <div class="nearby-controls">
+                <div class="autocomplete-wrap">
+                    <input type="text" id="trajetDepart" placeholder="Ville de départ" autocomplete="off" class="input">
+                    <div id="trajetDepartList" class="autocomplete-list hidden"></div>
+                </div>
+                <div class="autocomplete-wrap">
+                    <input type="text" id="trajetArrivee" placeholder="Ville d'arrivée" autocomplete="off" class="input">
+                    <div id="trajetArriveeList" class="autocomplete-list hidden"></div>
+                </div>
+                <label class="field">Carburant
+                    <select id="trajetCarburant" class="select">
+                        <option value="Gazole" selected>Gazole</option>
+                        <option value="SP95">SP95</option>
+                        <option value="E10">E10</option>
+                        <option value="SP98">SP98</option>
+                        <option value="E85">E85</option>
+                        <option value="GPLc">GPLc</option>
+                    </select>
+                </label>
+                <label class="field">Conso <input type="number" id="trajetConso" value="6" min="3" max="15" step="0.5"> L/100 km</label>
+                <button id="btnTrajet" class="btn-locate">🛣️ Calculer</button>
+            </div>
+            <p id="trajet-status" class="nearby-status">Entre deux villes pour estimer le coût du trajet et savoir où t'arrêter pour payer le moins cher.</p>
+            <div id="trajet-result" class="trajet-result hidden"></div>
+        </section>
+
         <!-- Top meilleurs prix -->
         <section class="card">
             <div class="card-head"><h2>🏆 Les meilleurs prix du moment</h2></div>

@@ -17,6 +17,7 @@ import json
 import math
 import os
 import sqlite3
+import urllib.request
 from datetime import date, datetime, timedelta
 
 from flask import Flask, jsonify, render_template, request
@@ -415,6 +416,224 @@ def api_top_series():
                 })
             out[carb] = stations
     return jsonify(out)
+
+
+@app.route("/api/villes")
+def api_villes():
+    """Autocomplete de villes (distinctes, avec nb de stations)."""
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 2:
+        return jsonify([])
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT ville, COUNT(*) AS nb, MIN(cp) AS cp
+               FROM stations WHERE ville LIKE ? COLLATE NOCASE
+               GROUP BY ville COLLATE NOCASE ORDER BY nb DESC LIMIT 10""",
+            (q + "%",),
+        ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/villes_top")
+def api_villes_top():
+    """Top 10 villes les moins chères (≥ 3 stations au snapshot) par carburant."""
+    carb = request.args.get("carburant", "Gazole")
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT s.ville, ROUND(AVG(p.valeur),3) AS moyen,
+                      ROUND(MIN(p.valeur),3) AS min, COUNT(*) AS nb
+               FROM prix p JOIN stations s ON s.id = p.station_id
+               WHERE p.carburant = ? AND p.date_snap = (SELECT MAX(date_snap) FROM prix)
+               GROUP BY s.ville HAVING COUNT(*) >= 3
+               ORDER BY moyen LIMIT 10""",
+            (carb,),
+        ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/geo")
+def api_geo():
+    """Géocode une ville (centroïde des stations de cette ville)."""
+    ville = request.args.get("ville", "").strip()
+    if not ville:
+        return jsonify({"error": "ville requise"}), 400
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT lat, lon, COUNT(*) OVER() AS nb FROM stations WHERE ville = ? COLLATE NOCASE",
+            (ville,),
+        ).fetchall()
+    if not rows:
+        return jsonify({"error": "ville inconnue"}), 404
+    lat = sum(r["lat"] for r in rows) / len(rows)
+    lon = sum(r["lon"] for r in rows) / len(rows)
+    return jsonify({"ville": ville, "lat": round(lat, 5), "lon": round(lon, 5), "nb": rows[0]["nb"]})
+
+
+@app.route("/api/trajet")
+def api_trajet():
+    """Coût optimisé d'un trajet : où faire le plein pour payer le moins cher.
+
+    Paramètres : a_lat/a_lon, b_lat/b_lon, carburant (défaut Gazole),
+    conso (L/100km, défaut 6), litres_reservoir (défaut 50), marge (km autour du
+    trajet pour chercher les stations, défaut 6).
+
+    Itinéraire réel via OSRM public, stations proches du trajet échantillonné
+    tous les ~8 km. Résultat : coût si plein à domicile vs coût optimisé en
+    s'arrêtant aux stations les moins chères, économie estimée.
+    """
+    try:
+        a_lat, a_lon = float(request.args["a_lat"]), float(request.args["a_lon"])
+        b_lat, b_lon = float(request.args["b_lat"]), float(request.args["b_lon"])
+    except (KeyError, ValueError):
+        return jsonify({"error": "a_lat, a_lon, b_lat, b_lon requis"}), 400
+    carb = request.args.get("carburant", "Gazole")
+    conso = min(max(float(request.args.get("conso", 6)), 3), 15)
+    reservoir = min(max(float(request.args.get("litres_reservoir", 50)), 20), 80)
+    marge = min(max(float(request.args.get("marge", 6)), 2), 15)
+
+    # 1) Itinéraire OSRM
+    try:
+        url = (f"https://router.project-osrm.org/route/v1/driving/"
+               f"{a_lon},{a_lat};{b_lon},{b_lat}?overview=full&geometries=polyline&steps=false")
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            osrm = json.loads(resp.read())
+    except Exception as e:
+        return jsonify({"error": f"Routage OSRM indisponible : {e}"}), 502
+    if osrm.get("code") != "Ok" or not osrm.get("routes"):
+        return jsonify({"error": "Aucun itinéraire trouvé"}), 404
+
+    route = osrm["routes"][0]
+    distance_km = route["distance"] / 1000
+    duree_h = route["duration"] / 3600
+    pts = decode_polyline(route["geometry"])
+    geometry_encoded = route["geometry"]
+
+    # 2) Stations à proximité du trajet (échantillon tous les ~8 km)
+    pas = 8  # km entre deux points échantillonnés
+    echant = []
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        x1, y1 = pts[i]; x2, y2 = pts[i + 1]
+        d = haversine_km(y1, x1, y2, x2)
+        acc += d
+        if acc >= pas:
+            t = 1 - (acc - pas) / d if d else 0
+            echant.append((y1 + (y2 - y1) * t, x1 + (x2 - x1) * t))
+            acc = 0.0
+    if pts:  # toujours inclure l'arrivée
+        echant.append((pts[-1][1], pts[-1][0]))
+
+    station_ids = set()
+    conn = db()
+    try:
+        for lat, lon in echant:
+            dlat = marge / 111.0
+            dlon = marge / (111.0 * math.cos(math.radians(lat)))
+            rows = conn.execute(
+                """SELECT DISTINCT s.id, s.adresse, s.ville, s.cp, s.lat, s.lon
+                   FROM stations s JOIN prix p ON p.station_id = s.id
+                   WHERE p.carburant = ? AND p.date_snap = (SELECT MAX(date_snap) FROM prix)
+                     AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?""",
+                (carb, lat - dlat, lat + dlat, lon - dlon, lon + dlon),
+            ).fetchall()
+            for r in rows:
+                if haversine_km(lat, lon, r["lat"], r["lon"]) <= marge:
+                    station_ids.add(r["id"])
+    finally:
+        conn.close()
+
+    # 3) Prix des stations trouvées
+    stations = []
+    if station_ids:
+        placeholders = ",".join("?" * len(station_ids))
+        with db() as conn:
+            rows = conn.execute(
+                f"""SELECT s.id, s.adresse, s.ville, s.cp, s.lat, s.lon, p.valeur
+                    FROM stations s JOIN prix p ON p.station_id = s.id
+                    WHERE p.carburant = ? AND p.date_snap = (SELECT MAX(date_snap) FROM prix)
+                      AND s.id IN ({placeholders})""",
+                (carb, *station_ids),
+            ).fetchall()
+        stations = [dict(r) for r in rows]
+
+    # 4) Coûts
+    litre_total = distance_km / 100 * conso
+    prix_national = _prix_national(carb)
+    cout_domicile = litre_total * prix_national if prix_national else None
+
+    # Optimisation : plein aux 3 stations les moins chères du trajet (hypothèse
+    # simplifiée : on s'arrête aux moins chères rencontrées, le réservoir est
+    # rempli sur les plus proches du départ parmi le top).
+    stations.sort(key=lambda s: s["valeur"])
+    top = stations[:5]
+    cout_opti = None
+    if top:
+        prix_opti = top[0]["valeur"]  # la moins chère sur le trajet
+        cout_opti = litre_total * prix_opti
+
+    # distance depuis le départ pour chaque station du top
+    for s in top:
+        s["dist_depart"] = round(haversine_km(a_lat, a_lon, s["lat"], s["lon"]), 1)
+
+    economie = (cout_domicile - cout_opti) if (cout_domicile and cout_opti) else None
+
+    return jsonify({
+        "distance_km": round(distance_km, 1),
+        "duree_h": round(duree_h, 1),
+        "conso": conso,
+        "litres_necessaires": round(litre_total, 1),
+        "carburant": carb,
+        "prix_national": prix_national,
+        "cout_domicile": round(cout_domicile, 2) if cout_domicile else None,
+        "cout_optimise": round(cout_opti, 2) if cout_opti else None,
+        "economie": round(economie, 2) if economie else None,
+        "geometry": geometry_encoded,
+        "stations_proches": len(stations),
+        "top_stations": [{
+            "ville": s["ville"], "adresse": s["adresse"], "cp": s["cp"],
+            "prix": s["valeur"], "lat": s["lat"], "lon": s["lon"],
+            "dist_depart": s.get("dist_depart"),
+        } for s in top],
+    })
+
+
+def _prix_national(carb: str) -> float | None:
+    with db() as conn:
+        r = conn.execute(
+            "SELECT AVG(valeur) AS m FROM prix WHERE carburant = ? AND date_snap = (SELECT MAX(date_snap) FROM prix)",
+            (carb,),
+        ).fetchone()
+    return round(r["m"], 3) if r and r["m"] else None
+
+
+def decode_polyline(encoded: str) -> list:
+    """Décode une polyline encodée Google/OSRM en liste (lon, lat)."""
+    pts, idx, lat, lon = [], 0, 0, 0
+    while idx < len(encoded):
+        b, shift, res = 0, 0, 0
+        while True:
+            b = ord(encoded[idx]) - 63
+            idx += 1
+            res |= (b & 0x1F) << shift
+            shift += 5
+            if b < 0x20:
+                break
+        dlat = ~(res >> 1) if (res & 1) else (res >> 1)
+        lat += dlat
+        shift = 0
+        res = 0
+        while True:
+            b = ord(encoded[idx]) - 63
+            idx += 1
+            res |= (b & 0x1F) << shift
+            shift += 5
+            if b < 0x20:
+                break
+        dlon = ~(res >> 1) if (res & 1) else (res >> 1)
+        lon += dlon
+        pts.append((lon / 1e5, lat / 1e5))
+    return pts
 
 
 @app.route("/api/collectes")

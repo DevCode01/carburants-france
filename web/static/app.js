@@ -601,6 +601,158 @@ document.getElementById('depCarburant').addEventListener('change', e => {
     paintDepMap();
 });
 
+/* ─────────────────── Recherche par ville + Simulateur de trajet ─────────────────── */
+function bindAutocomplete(inputId, listId, onSelect) {
+    const input = document.getElementById(inputId);
+    const list = document.getElementById(listId);
+    let tmr = null;
+
+    input.addEventListener('input', () => {
+        clearTimeout(tmr);
+        const q = input.value.trim();
+        if (q.length < 2) { list.classList.add('hidden'); list.innerHTML = ''; return; }
+        tmr = setTimeout(async () => {
+            try {
+                const r = await fetch('/api/villes?q=' + encodeURIComponent(q));
+                const villes = await r.json();
+                if (!villes.length) { list.classList.add('hidden'); list.innerHTML = ''; return; }
+                list.innerHTML = villes.map(v =>
+                    `<div class="ac-item" data-v="${v.ville.replace(/"/g, '&quot;')}">
+                        <span>${v.ville}</span><span class="ac-nb">${v.nb} st.</span>
+                    </div>`).join('');
+                list.classList.remove('hidden');
+                list.querySelectorAll('.ac-item').forEach(el => {
+                    el.addEventListener('click', () => {
+                        input.value = el.dataset.v;
+                        list.classList.add('hidden');
+                        onSelect(el.dataset.v);
+                    });
+                });
+            } catch (e) { /* silencieux */ }
+        }, 250);
+    });
+    input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 200));
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && input.value.trim().length >= 2) onSelect(input.value.trim());
+    });
+}
+
+bindAutocomplete('villeInput', 'villeList', ville => chercherVille(ville));
+bindAutocomplete('trajetDepart', 'trajetDepartList', () => {});
+bindAutocomplete('trajetArrivee', 'trajetArriveeList', () => {});
+
+document.getElementById('villeCarburant').addEventListener('change', () => {
+    const v = document.getElementById('villeInput').value.trim();
+    if (v) chercherVille(v);
+});
+
+async function chercherVille(ville) {
+    const status = document.getElementById('ville-status');
+    const result = document.getElementById('ville-result');
+    const carb = document.getElementById('villeCarburant').value;
+    status.textContent = 'Recherche de « ' + ville + ' »…';
+    result.classList.add('hidden');
+    try {
+        const r = await fetch('/api/stations?carburant=' + encodeURIComponent(carb) + '&ville=' + encodeURIComponent(ville) + '&limit=200');
+        const d = await r.json();
+        const st = d.stations || [];
+        if (!st.length) { status.textContent = `❌ Aucune station à « ${ville} » (ou ville inconnue).`; return; }
+        const tri = [...st].sort((a, b) => a.valeur - b.valeur);
+        status.innerHTML = `<b>${ville}</b> — ${st.length} station(s) au ${carb} · meilleur prix <b style="color:${COULEURS[carb]}">${fmt(tri[0].valeur)}</b>`;
+        result.innerHTML = `<div class="ville-grid">` + tri.map(s =>
+            `<div class="v-item">
+                <div><div class="v-adresse">${s.adresse || ''}</div><div style="font-size:11px;color:var(--muted)">${s.cp || ''} ${s.ville}</div></div>
+                <div class="v-prix" style="color:${COULEURS[carb]}">${fmt(s.valeur)}</div>
+            </div>`).join('') + `</div>`;
+        result.classList.remove('hidden');
+    } catch (e) {
+        status.textContent = '❌ Erreur : ' + e.message;
+    }
+}
+
+document.getElementById('btnTrajet').addEventListener('click', calculerTrajet);
+
+async function calculerTrajet() {
+    const status = document.getElementById('trajet-status');
+    const result = document.getElementById('trajet-result');
+    const dep = document.getElementById('trajetDepart').value.trim();
+    const arr = document.getElementById('trajetArrivee').value.trim();
+    const carb = document.getElementById('trajetCarburant').value;
+    const conso = parseFloat(document.getElementById('trajetConso').value) || 6;
+    if (!dep || !arr) { status.textContent = '❌ Entre la ville de départ et d\'arrivée.'; return; }
+
+    status.textContent = 'Calcul de l\'itinéraire…';
+    result.classList.add('hidden');
+    try {
+        const [gd, ga] = await Promise.all([
+            fetch('/api/geo?ville=' + encodeURIComponent(dep)).then(r => r.json()),
+            fetch('/api/geo?ville=' + encodeURIComponent(arr)).then(r => r.json()),
+        ]);
+        if (gd.error) { status.textContent = '❌ Départ : ' + gd.error; return; }
+        if (ga.error) { status.textContent = '❌ Arrivée : ' + ga.error; return; }
+
+        status.textContent = 'Itinéraire trouvé, analyse des stations…';
+        const r = await fetch(`/api/trajet?a_lat=${gd.lat}&a_lon=${gd.lon}&b_lat=${ga.lat}&b_lon=${ga.lon}&carburant=${encodeURIComponent(carb)}&conso=${conso}`);
+        const d = await r.json();
+        if (d.error) { status.textContent = '❌ ' + d.error; return; }
+
+        // résumé
+        const eco = d.economie;
+        result.innerHTML = `
+            <div class="t-summary">
+                <div class="t-box"><div class="t-label">Distance</div><div class="t-val">${d.distance_km.toLocaleString('fr-FR')} km</div><div class="t-label">≈ ${d.duree_h} h</div></div>
+                <div class="t-box"><div class="t-label">Carburant nécessaire</div><div class="t-val">${d.litres_necessaires.toLocaleString('fr-FR')} L</div><div class="t-label">${d.carburant}</div></div>
+                <div class="t-box"><div class="t-label">Coût au prix national</div><div class="t-val">${d.cout_domicile ? fmt(d.cout_domicile) : '—'}</div><div class="t-label">${fmt(d.prix_national)}/L</div></div>
+                <div class="t-box t-win"><div class="t-label">💡 En t'arrêtant aux moins chères</div><div class="t-val">${d.cout_optimise ? fmt(d.cout_optimise) : '—'}</div>${eco ? `<div class="t-label" style="color:${eco > 0 ? '#4ade80' : '#f87171'}">${eco > 0 ? '▼' : '▲'} ${fmt(Math.abs(eco))} d'économie</div>` : ''}</div>
+            </div>`;
+        if (d.top_stations && d.top_stations.length) {
+            result.innerHTML += `<div class="t-stations"><h4>⛽ Stations les moins chères le long du trajet</h4>
+                <table><thead><tr><th>#</th><th>Station</th><th>Prix</th><th>Km depuis départ</th></tr></thead><tbody>` +
+                d.top_stations.map((s, i) =>
+                    `<tr><td>${i + 1}</td><td>${s.ville} — ${s.adresse || ''}</td><td class="t-prix" style="color:${COULEURS[carb]}">${fmt(s.prix)}</td><td>${s.dist_depart != null ? Math.round(s.dist_depart).toLocaleString('fr-FR') : '—'}</td></tr>`).join('') +
+                `</tbody></table></div>`;
+        }
+        result.classList.remove('hidden');
+        status.textContent = `✅ Trajet ${dep} → ${arr} : ${d.stations_proches} stations analysées le long du parcours.`;
+
+        // trace l'itinéraire + stations sur la carte principale
+        drawTrajet(d);
+    } catch (e) {
+        status.textContent = '❌ Erreur : ' + e.message;
+    }
+}
+
+let trajetLayer = null;
+
+function drawTrajet(d) {
+    if (trajetLayer) { trajetLayer.remove(); trajetLayer = null; }
+    const pts = decodePolylineJs(d.geometry);
+    trajetLayer = L.layerGroup();
+    L.polyline(pts, { color: '#6366f1', weight: 4, opacity: .85 }).addTo(trajetLayer);
+    (d.top_stations || []).slice(0, 5).forEach(s => {
+        L.circleMarker([s.lat, s.lon], {
+            radius: 6, color: '#fff', weight: 1.5, fillColor: '#ef4444', fillOpacity: .9,
+        }).bindPopup(`<b>${s.ville}</b><br>${s.adresse || ''}<br>${fmt(s.prix)} /L`).addTo(trajetLayer);
+    });
+    trajetLayer.addTo(state.map);
+    if (pts.length) state.map.fitBounds(L.latLngBounds(pts), { padding: [30, 30] });
+}
+
+function decodePolylineJs(encoded) {
+    const pts = [];
+    let idx = 0, lat = 0, lon = 0;
+    while (idx < encoded.length) {
+        let b, shift = 0, res = 0;
+        do { b = encoded.charCodeAt(idx++) - 63; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        lat += (res & 1) ? ~(res >> 1) : (res >> 1);
+        shift = 0; res = 0;
+        do { b = encoded.charCodeAt(idx++) - 63; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+        lon += (res & 1) ? ~(res >> 1) : (res >> 1);
+        pts.push([lat / 1e5, lon / 1e5]);
+    }
+    return pts;
+}
+
 /* ─────────────────── Historique station (modale) ─────────────────── */
 let histChart = null;
 let histCurrent = null;  // { id, carb, ville, data }

@@ -224,6 +224,34 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
 .top-item .spark { flex: 0 0 auto; opacity: .85; }
 .top-item .spark-svg { display: block; }
 
+/* ── Autocomplete ── */
+.autocomplete-wrap { position: relative; flex: 1 1 220px; min-width: 200px; }
+.autocomplete-wrap .input { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 13px; }
+.autocomplete-wrap .input:focus { outline: none; border-color: var(--accent); }
+.autocomplete-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; max-height: 220px; overflow-y: auto; z-index: 1000; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.autocomplete-list .ac-item { padding: 8px 12px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+.autocomplete-list .ac-item:hover { background: var(--bg); }
+.autocomplete-list .ac-item .ac-nb { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+/* ── Résultats ville ── */
+.ville-result .ville-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
+.ville-result .v-item { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ville-result .v-item .v-adresse { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ville-result .v-item .v-prix { font-weight: 700; white-space: nowrap; }
+
+/* ── Résultats trajet ── */
+.trajet-result .t-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.trajet-result .t-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; text-align: center; }
+.trajet-result .t-box .t-val { font-size: 20px; font-weight: 800; margin-top: 2px; }
+.trajet-result .t-box .t-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.trajet-result .t-box.t-win { border-color: var(--accent); background: linear-gradient(180deg, var(--bg), rgba(99,102,241,.08)); }
+.trajet-result .t-stations { margin-top: 10px; }
+.trajet-result .t-stations table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.trajet-result .t-stations th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+.trajet-result .t-stations td { padding: 6px 8px; border-bottom: 1px dashed var(--border); }
+.trajet-result .t-stations tr:last-child td { border-bottom: none; }
+.trajet-result .t-stations .t-prix { font-weight: 700; white-space: nowrap; }
+
 /* ── Top grid ── */
 .top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .top-col { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
